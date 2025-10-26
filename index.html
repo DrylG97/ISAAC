@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Redeem Code (No Login)</title>
+  <style>
+    :root{--bg:#f4f7fb;--card:#fff;--accent:#2b7cff;--muted:#666}
+    body{font-family:Inter,Segoe UI,Roboto,Arial,sans-serif;background:var(--bg);margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+    .card{background:var(--card);border-radius:12px;box-shadow:0 6px 24px rgba(18,38,63,0.08);width:100%;max-width:520px;padding:28px}
+    header{display:flex;align-items:center;gap:14px;margin-bottom:8px}
+    .logo{width:48px;height:48px;border-radius:8px;background:linear-gradient(135deg,#2b7cff,#00d4ff);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:18px}
+    h1{margin:0;font-size:20px}
+    p.lead{margin:6px 0 20px;color:var(--muted);font-size:14px}
+    label{display:block;font-size:13px;color:#222;margin-bottom:6px}
+    input[type="text"]{width:100%;padding:10px 12px;border-radius:8px;border:1px solid #e3e8ef;font-size:15px;box-sizing:border-box}
+    .row{display:grid;grid-template-columns:1fr 120px;gap:12px}
+    button{background:var(--accent);color:#fff;border:0;padding:10px 14px;border-radius:8px;font-weight:600;cursor:pointer}
+    button[disabled]{opacity:.6;cursor:default}
+    .msg{margin-top:14px;padding:12px;border-radius:8px;font-size:14px}
+    .msg.success{background:#e6fbf2;color:#0a6a39}
+    .msg.error{background:#fff0f0;color:#8a1f22}
+    .small{font-size:13px;color:var(--muted);margin-top:10px}
+    footer{margin-top:18px;font-size:12px;color:var(--muted)}
+    .meta{font-weight:600;color:#111}
+  </style>
+</head>
+<body>
+  <main class="card" role="main" aria-labelledby="title">
+    <header>
+      <div class="logo">RC</div>
+      <div>
+        <h1 id="title">Redeem your code</h1>
+        <p class="lead">Enter a one-time redemption code. No login required for this demo.</p>
+      </div>
+    </header>
+
+    <form id="redeemForm" autocomplete="off" novalidate>
+      <label for="name">Name (optional)</label>
+      <input id="name" name="name" type="text" placeholder="Your name (e.g. Jane Doe)" maxlength="80">
+
+      <div style="height:12px"></div>
+
+      <label for="code">Redemption code</label>
+      <div class="row">
+        <input id="code" name="code" type="text" placeholder="Enter code (e.g. 4mTQ3x9V...)" maxlength="64" required>
+        <button id="submitBtn" type="submit">Redeem</button>
+      </div>
+    </form>
+
+    <div id="output" aria-live="polite"></div>
+
+    <div class="small">
+      This page is a local demo. Configure the API endpoint below or run the included demo server.
+      <div style="margin-top:6px">API endpoint: <code id="apiUrlDisplay">/redeem</code></div>
+    </div>
+
+    <footer>
+      <div class="small">Security note: This demo stores nothing remotely and is safe for local testing only. Do not use it to interact with third-party sites without authorization.</div>
+    </footer>
+  </main>
+
+  <script>
+    // CONFIG: set API_URL to your backend redeem endpoint.
+    // If you want to demo without a backend, set to "mock".
+    const API_URL = '/redeem'; // change to 'mock' to simulate locally without a server
+
+    document.getElementById('apiUrlDisplay').textContent = API_URL;
+
+    // Basic client-side rate limiting per browser session (prevents rapid retries)
+    const MAX_ATTEMPTS = 10;
+    const ATTEMPT_WINDOW_MS = 60 * 1000; // 1 minute
+    const storageKey = 'redeem_attempts';
+
+    function isRateLimited() {
+      const now = Date.now();
+      let state = JSON.parse(sessionStorage.getItem(storageKey) || '{}');
+      if (!state.ts || now - state.ts > ATTEMPT_WINDOW_MS) {
+        state = {count:0, ts: now};
+      }
+      if (state.count >= MAX_ATTEMPTS) {
+        sessionStorage.setItem(storageKey, JSON.stringify(state));
+        return true;
+      }
+      state.count++;
+      sessionStorage.setItem(storageKey, JSON.stringify(state));
+      return false;
+    }
+
+    function showMessage(text, type='success') {
+      const out = document.getElementById('output');
+      out.innerHTML = '';
+      const node = document.createElement('div');
+      node.className = 'msg ' + (type === 'success' ? 'success' : 'error');
+      node.textContent = text;
+      out.appendChild(node);
+    }
+
+    function simulateRedeem(name, code) {
+      // Simple deterministic mock: codes starting with 'A' succeed, others fail,
+      // and codes 'USED' emulate already-used behavior.
+      return new Promise((resolve) => {
+        setTimeout(() => {
+          if (!code || code.length < 6) {
+            resolve({ok:false, error:'invalid_code', message:'Code format invalid.'});
+            return;
+          }
+          if (code === 'USED0000') {
+            resolve({ok:false, error:'code_already_used', message:'This code has already been used.'});
+            return;
+          }
+          if (code[0].toUpperCase() === 'A') {
+            resolve({ok:true, metadata:{credit:100, plan:'pro'}, message:'Redeemed successfully!'});
+          } else {
+            resolve({ok:false, error:'invalid_code', message:'Code not found.'});
+          }
+        }, 700);
+      });
+    }
+
+    document.getElementById('redeemForm').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const btn = document.getElementById('submitBtn');
+      const name = document.getElementById('name').value.trim();
+      const code = document.getElementById('code').value.trim();
+
+      if (!code) {
+        showMessage('Please enter a redemption code.', 'error');
+        return;
+      }
+      if (isRateLimited()) {
+        showMessage('Too many attempts. Please wait a moment and try again.', 'error');
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = 'Redeeming…';
+      try {
+        if (API_URL === 'mock') {
+          const res = await simulateRedeem(name, code);
+          if (res.ok) {
+            showMessage(res.message || 'Redeemed', 'success');
+            // show metadata
+            const m = document.createElement('div');
+            m.style.marginTop = '8px';
+            m.innerHTML = 'Granted: <span class="meta">' + JSON.stringify(res.metadata) + '</span>';
+            document.getElementById('output').appendChild(m);
+          } else {
+            showMessage(res.message || 'Failed to redeem', 'error');
+          }
+        } else {
+          // POST to backend; expect JSON { code, name }
+          const resp = await fetch(API_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code, name })
+          });
+          const data = await resp.json().catch(()=>({}));
+          if (resp.ok) {
+            showMessage(data.message || 'Redeemed successfully.', 'success');
+            if (data.metadata) {
+              const m = document.createElement('div');
+              m.style.marginTop = '8px';
+              m.innerHTML = 'Granted: <span class="meta">' + JSON.stringify(data.metadata) + '</span>';
+              document.getElementById('output').appendChild(m);
+            }
+          } else {
+            // map common errors
+            const err = data.error || data.message || 'Redeem failed';
+            showMessage(err, 'error');
+          }
+        }
+      } catch (err) {
+        console.error(err);
+        showMessage('Network or server error. Check the API endpoint.', 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Redeem';
+      }
+    });
+  </script>
+</body>
+</html>
